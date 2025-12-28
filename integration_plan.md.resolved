@@ -1,0 +1,79 @@
+# ThingsBoard Integration & Data Synchronization Plan
+
+## 1. Issue Analysis
+The **404 Not Found** error for `GET /telemetry/homes/1/rooms-with-telemetry` is occuring because of a mismatch between the Frontend (React) and the Backend (FastAPI/Firestore):
+
+1.  **Frontend State**: The Frontend is currently using **Mock Data** in [src/context/HomeContext.tsx](file:///e:/IoT%20Project/Webserver/smart-home-fe/src/context/HomeContext.tsx). It assumes a Home with `id: 1` ("Main House") exists.
+2.  **Backend State**: The Backend connects to a Firestore database which is likely **empty**.
+3.  **The Error**: When the Dashboard tries to fetch telemetry, it requests data for `Home ID 1`. The Backend looks for Home ID 1 in the database, fails to find it, and returns `404 Not Found` (via `home_service.verify_ownership`).
+
+## 2. Integration Steps
+
+To resolve this and fully integrate the system, follow these steps:
+
+### Step 1: Enable Real Data in Frontend
+You need to switch [HomeContext.tsx](file:///e:/IoT%20Project/Webserver/smart-home-fe/src/context/HomeContext.tsx) to use the real API instead of mock data.
+
+**File:** [Webserver/smart-home-fe/src/context/HomeContext.tsx](file:///e:/IoT%20Project/Webserver/smart-home-fe/src/context/HomeContext.tsx)
+
+**Change:**
+Uncomment the API call and remove the mock data block.
+
+```typescript
+// BEFORE
+// const data = await api.getHomes();
+const mockHomes: Home[] = [ ... ];
+setHomes(mockHomes);
+
+// AFTER
+const data = await api.getHomes();
+if (data.length > 0) {
+    setHomes(data);
+} else {
+    // Handle empty state (user needs to create a home)
+    setHomes([]);
+}
+```
+
+### Step 2: Initialize Data (Seed the Database)
+Since the database is empty, you need to create the initial data structure that matches your physical setup.
+
+1.  **Register a User**: usage the Signup page or Swagger UI (`http://localhost:8000/docs`) to create an account.
+2.  **Create a Home**: Create a new home (e.g., "My Smart Home"). This will generate a valid Home ID in Firestore (e.g., ID `1` if it's the first one).
+3.  **Create a Room**: Create a room (e.g., "Living Room") inside that home.
+4.  **Link the Device**:
+    *   Navigate to the Room details.
+    *   Click "Add Device" / "Link Device".
+    *   Enter the details:
+        *   **Name**: `ESP32 Controller`
+        *   **Device ID**: `2f484d40-e3a2-11f0-a6fc-1dffa956f056` (The UUID from ThingsBoard Cloud)
+        *   **Type**: `ESP32`
+
+### Step 3: Verify Telemetry Flow
+Once the device is linked in the database:
+
+1.  The Frontend will request `/telemetry/homes/{REAL_ID}/rooms-with-telemetry`.
+2.  The Backend will find the Home and the linked Device ID.
+3.  The Backend will query **ThingsBoard Cloud** using the Device ID.
+4.  ThingsBoard will return the real-time data from your ESP32.
+5.  The Dashboard will display the live temperature, humidity, and status.
+
+## 3. Configuration Verification
+Ensure your `.env` file (or [config.py](file:///e:/IoT%20Project/Webserver/smart-home-be/app/core/config.py)) has the correct ThingsBoard Cloud credentials:
+
+```ini
+THINGSBOARD_URL=https://thingsboard.cloud
+THINGSBOARD_USERNAME=minhnguyenquangneu@gmail.com
+THINGSBOARD_PASSWORD=I@otProject.Group3
+THINGSBOARD_DEVICE_ID=2f484d40-e3a2-11f0-a6fc-1dffa956f056
+```
+
+## 4. Updates Required for ESP32
+Ensure your [src/main.cpp](file:///e:/IoT%20Project/src/main.cpp) is using the correct **Access Token** for the device `2f484d40-e3a2-11f0-a6fc-1dffa956f056`.
+
+1.  Go to ThingsBoard Cloud > Devices > Your Device.
+2.  Copy the **Access Token**.
+3.  Update [src/main.cpp](file:///e:/IoT%20Project/src/main.cpp):
+    ```cpp
+    const char* TB_ACCESS_TOKEN = "PASTE_YOUR_TOKEN_HERE";
+    ```

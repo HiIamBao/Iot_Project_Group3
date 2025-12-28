@@ -1,0 +1,918 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Smart Home Monitor - ESP32 Dashboard</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+
+        header {
+            text-align: center;
+            color: white;
+            margin-bottom: 30px;
+            position: relative;
+        }
+
+        header h1 {
+            font-size: 2.5em;
+            margin-bottom: 10px;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.3);
+        }
+
+        header p {
+            font-size: 1.1em;
+            opacity: 0.9;
+        }
+
+        .user-info {
+            position: absolute;
+            top: 0;
+            right: 0;
+            background: rgba(255, 255, 255, 0.2);
+            padding: 10px 20px;
+            border-radius: 25px;
+            display: flex;
+            align-items: center;
+            gap: 15px;
+            backdrop-filter: blur(10px);
+        }
+
+        .user-name {
+            font-weight: 600;
+            font-size: 1em;
+        }
+
+        .logout-btn {
+            background: rgba(255, 255, 255, 0.3);
+            color: white;
+            border: 2px solid white;
+            padding: 8px 20px;
+            border-radius: 20px;
+            cursor: pointer;
+            font-weight: 600;
+            text-decoration: none;
+            transition: all 0.3s ease;
+            font-size: 0.9em;
+        }
+
+        .logout-btn:hover {
+            background: white;
+            color: #667eea;
+            transform: translateY(-2px);
+        }
+
+        .status-bar {
+            background: rgba(255, 255, 255, 0.95);
+            border-radius: 15px;
+            padding: 15px 25px;
+            margin-bottom: 25px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            box-shadow: 0 8px 32px rgba(0,0,0,0.1);
+        }
+
+        .status-indicator {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .status-dot {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background: #10b981;
+            animation: pulse 2s infinite;
+        }
+
+        .status-dot.offline {
+            background: #ef4444;
+            animation: none;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+
+        .cards-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+            gap: 25px;
+            margin-bottom: 25px;
+        }
+
+        .card {
+            background: rgba(255, 255, 255, 0.95);
+            border-radius: 20px;
+            padding: 30px;
+            box-shadow: 0 8px 32px rgba(0,0,0,0.1);
+            transition: transform 0.3s ease, box-shadow 0.3s ease;
+        }
+
+        .card:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 12px 48px rgba(0,0,0,0.15);
+        }
+
+        .card-icon {
+            font-size: 3em;
+            margin-bottom: 15px;
+        }
+
+        .card-label {
+            font-size: 0.9em;
+            color: #6b7280;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            margin-bottom: 10px;
+        }
+
+        .card-value {
+            font-size: 3em;
+            font-weight: bold;
+            color: #1f2937;
+            margin-bottom: 5px;
+        }
+
+        .card-unit {
+            font-size: 1.2em;
+            color: #9ca3af;
+        }
+
+        .chart-card {
+            background: rgba(255, 255, 255, 0.95);
+            border-radius: 20px;
+            padding: 30px;
+            box-shadow: 0 8px 32px rgba(0,0,0,0.1);
+        }
+
+        .chart-card h2 {
+            margin-bottom: 20px;
+            color: #1f2937;
+        }
+
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 15px;
+            margin-top: 20px;
+        }
+
+        .stat-item {
+            text-align: center;
+            padding: 15px;
+            background: #f3f4f6;
+            border-radius: 10px;
+        }
+
+        .stat-label {
+            font-size: 0.8em;
+            color: #6b7280;
+            margin-bottom: 5px;
+        }
+
+        .stat-value {
+            font-size: 1.5em;
+            font-weight: bold;
+            color: #1f2937;
+        }
+
+        .loading {
+            text-align: center;
+            padding: 40px;
+            color: #6b7280;
+        }
+
+        .motion-active {
+            background: rgba(239, 68, 68, 0.1) !important;
+            border: 2px solid #ef4444 !important;
+        }
+
+        .motion-active .card-value {
+            color: #ef4444 !important;
+            font-weight: bold;
+        }
+
+        .motion-inactive {
+            background: rgba(16, 185, 129, 0.1) !important;
+            border: 2px solid #10b981 !important;
+        }
+
+        .motion-inactive .card-value {
+            color: #10b981 !important;
+        }
+
+        .error-message {
+            background: #fee2e2;
+            color: #991b1b;
+            padding: 15px;
+            border-radius: 10px;
+            margin-bottom: 20px;
+        }
+
+        .servo-control {
+            margin-top: 20px;
+        }
+
+        .slider {
+            width: 100%;
+        }
+
+        .slider-buttons {
+            display: flex;
+            justify-content: space-between;
+            margin-top: 10px;
+        }
+
+        .light-on {
+            background: rgba(251, 191, 36, 0.2) !important;
+            border: 2px solid #f59e0b !important;
+        }
+
+        .light-on .card-icon {
+            filter: drop-shadow(0 0 10px #fbbf24);
+        }
+
+        .light-on .card-value {
+            color: #f59e0b !important;
+        }
+
+        .light-off {
+            background: rgba(107, 114, 128, 0.1) !important;
+            border: 2px solid #6b7280 !important;
+        }
+
+        .light-off .card-value {
+            color: #6b7280 !important;
+        }
+
+        .light-toggle-btn {
+            margin-top: 15px;
+            padding: 12px 30px;
+            font-size: 1.1em;
+            font-weight: 600;
+            border: none;
+            border-radius: 25px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+
+        .light-toggle-btn.turn-on {
+            background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+            color: white;
+        }
+
+        .light-toggle-btn.turn-off {
+            background: linear-gradient(135deg, #6b7280 0%, #4b5563 100%);
+            color: white;
+        }
+
+        .light-toggle-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(0,0,0,0.2);
+        }
+
+        .buzzer-on {
+            background: rgba(239, 68, 68, 0.2) !important;
+            border: 2px solid #ef4444 !important;
+        }
+
+        .buzzer-on .card-icon {
+            animation: buzzer-pulse 0.5s infinite;
+        }
+
+        .buzzer-on .card-value {
+            color: #ef4444 !important;
+        }
+
+        @keyframes buzzer-pulse {
+            0%, 100% { transform: scale(1); }
+            50% { transform: scale(1.1); }
+        }
+
+        .buzzer-off {
+            background: rgba(107, 114, 128, 0.1) !important;
+            border: 2px solid #6b7280 !important;
+        }
+
+        .buzzer-off .card-value {
+            color: #6b7280 !important;
+        }
+
+        .buzzer-toggle-btn {
+            margin-top: 15px;
+            padding: 12px 30px;
+            font-size: 1.1em;
+            font-weight: 600;
+            border: none;
+            border-radius: 25px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+
+        .buzzer-toggle-btn.turn-on {
+            background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%);
+            color: white;
+        }
+
+        .buzzer-toggle-btn.turn-off {
+            background: linear-gradient(135deg, #6b7280 0%, #4b5563 100%);
+            color: white;
+        }
+
+        .buzzer-toggle-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(0,0,0,0.2);
+        }
+
+        /* Smoke Sensor Card Styles */
+        .smoke-normal {
+            background: rgba(34, 197, 94, 0.1) !important;
+            border: 2px solid #22c55e !important;
+        }
+
+        .smoke-normal .card-value {
+            color: #22c55e !important;
+        }
+
+        .smoke-warning {
+            background: rgba(234, 179, 8, 0.2) !important;
+            border: 2px solid #eab308 !important;
+        }
+
+        .smoke-warning .card-icon {
+            animation: smoke-pulse 1s infinite;
+        }
+
+        .smoke-warning .card-value {
+            color: #eab308 !important;
+        }
+
+        .smoke-danger {
+            background: rgba(249, 115, 22, 0.2) !important;
+            border: 2px solid #f97316 !important;
+        }
+
+        .smoke-danger .card-icon {
+            animation: smoke-pulse 0.5s infinite;
+        }
+
+        .smoke-danger .card-value {
+            color: #f97316 !important;
+        }
+
+        .smoke-critical {
+            background: rgba(239, 68, 68, 0.3) !important;
+            border: 3px solid #ef4444 !important;
+        }
+
+        .smoke-critical .card-icon {
+            animation: smoke-pulse 0.25s infinite;
+        }
+
+        .smoke-critical .card-value {
+            color: #ef4444 !important;
+            font-weight: bold;
+        }
+
+        @keyframes smoke-pulse {
+            0%, 100% { transform: scale(1); opacity: 1; }
+            50% { transform: scale(1.15); opacity: 0.8; }
+        }
+
+        /* Flame Sensor Card Styles */
+        .flame-safe {
+            background: rgba(34, 197, 94, 0.1) !important;
+            border: 2px solid #22c55e !important;
+        }
+
+        .flame-safe .card-value {
+            color: #22c55e !important;
+        }
+
+        .flame-detected {
+            background: rgba(239, 68, 68, 0.3) !important;
+            border: 3px solid #ef4444 !important;
+        }
+
+        .flame-detected .card-icon {
+            animation: flame-pulse 0.3s infinite;
+        }
+
+        .flame-detected .card-value {
+            color: #ef4444 !important;
+            font-weight: bold;
+        }
+
+        @keyframes flame-pulse {
+            0%, 100% { transform: scale(1); opacity: 1; }
+            50% { transform: scale(1.2); opacity: 0.7; }
+        }
+
+        .smoke-level-bar {
+            width: 100%;
+            height: 12px;
+            background: #e5e7eb;
+            border-radius: 6px;
+            margin-top: 10px;
+            overflow: hidden;
+        }
+
+        .smoke-level-fill {
+            height: 100%;
+            border-radius: 6px;
+            transition: width 0.3s ease, background 0.3s ease;
+        }
+
+        .smoke-level-text {
+            font-size: 0.9em;
+            color: #6b7280;
+            margin-top: 5px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <div class="user-info">
+                <span class="user-name">👤 {{ username }}</span>
+                <a href="{{ url_for('logout') }}" class="logout-btn">🚪 Logout</a>
+            </div>
+            <h1>🏠 Smart Home Monitor</h1>
+            <p>Real-time ESP32 Temperature & Humidity Dashboard</p>
+        </header>
+
+        <div class="status-bar">
+            <div class="status-indicator">
+                <div class="status-dot" id="statusDot"></div>
+                <span id="statusText">Connecting...</span>
+            </div>
+            <div id="lastUpdate">Last update: Never</div>
+        </div>
+
+        <div id="errorContainer"></div>
+
+        <div class="cards-grid">
+            <div class="card">
+                <div class="card-icon">🌡️</div>
+                <div class="card-label">Temperature</div>
+                <div class="card-value" id="tempValue">--</div>
+                <div class="card-unit">°C</div>
+            </div>
+
+            <div class="card">
+                <div class="card-icon">💧</div>
+                <div class="card-label">Humidity</div>
+                <div class="card-value" id="humidValue">--</div>
+                <div class="card-unit">%</div>
+            </div>
+            <div class="card">
+                <div class="card-icon">🔩</div>
+                <div class="card-label">Servo Motor</div>
+                <div class="card-value" id="servoValue">90</div>
+                <div class="card-unit">°</div>
+            </div>
+
+            <div class="card" id="motionCard">
+                <div class="card-icon">🏃</div>
+                <div class="card-label">Motion Sensor</div>
+                <div class="card-value" id="motionStatus" style="font-size: 2em;">NO_MOTION</div>
+                <div class="card-unit" id="motionTimestamp" style="font-size: 0.8em; height: 1.2em;"></div>
+            </div>
+
+            <div class="card light-off" id="lightCard">
+                <div class="card-icon">💡</div>
+                <div class="card-label">Light Bulb</div>
+                <div class="card-value" id="lightStatus" style="font-size: 2em;">OFF</div>
+                <button class="light-toggle-btn turn-on" id="lightToggleBtn" onclick="toggleLight()">
+                    Turn ON
+                </button>
+            </div>
+
+            <div class="card buzzer-off" id="buzzerCard">
+                <div class="card-icon">🔔</div>
+                <div class="card-label">Buzzer / Alarm</div>
+                <div class="card-value" id="buzzerStatus" style="font-size: 2em;">OFF</div>
+                <button class="buzzer-toggle-btn turn-on" id="buzzerToggleBtn" onclick="toggleBuzzer()">
+                    Turn ON
+                </button>
+            </div>
+
+            <div class="card smoke-normal" id="smokeCard">
+                <div class="card-icon">�</div>
+                <div class="card-label">Smoke Sensor (MQ-2)</div>
+                <div class="card-value" id="smokeStatus" style="font-size: 1.8em;">NORMAL</div>
+                <div class="smoke-level-bar">
+                    <div class="smoke-level-fill" id="smokeLevelFill" style="width: 0%; background: #22c55e;"></div>
+                </div>
+                <div class="smoke-level-text">Level: <span id="smokeLevel">0</span> / 4095</div>
+            </div>
+
+            <div class="card flame-safe" id="flameCard">
+                <div class="card-icon">🔥</div>
+                <div class="card-label">Flame Sensor (KY-026)</div>
+                <div class="card-value" id="flameStatus" style="font-size: 1.8em;">NO FLAME</div>
+                <div class="card-unit" style="font-size: 0.9em; color: #6b7280;">Fire Detection System</div>
+            </div>
+        </div>
+
+        <div class="chart-card">
+            <h2>📊 Statistics</h2>
+            <div class="stats-grid" id="statsGrid">
+                <div class="loading">Loading statistics...</div>
+            </div>
+
+            <div class="servo-control">
+                <h2>Servo Control</h2>
+                <input type="range" min="0" max="180" value="90" class="slider" id="servoSlider">
+                <div class="slider-buttons">
+                    <button onclick="setServoAngle(0)">Open (0°)</button>
+                    <button onclick="setServoAngle(90)">Center (90°)</button>
+                    <button onclick="setServoAngle(180)">Close (180°)</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let updateInterval;
+        const API_BASE = window.location.origin;
+
+        // Fetch current sensor data
+        async function fetchCurrentData() {
+            try {
+                const response = await fetch(`${API_BASE}/api/current-data`);
+                const result = await response.json();
+
+                if (result.status === 'success' && result.data) {
+                    updateUI(result.data);
+                    updateStatus('online', `Last update: ${result.data.timestamp}`);
+                } else if (result.status === 'no_data') {
+                    updateStatus('offline', 'Waiting for ESP32 data...');
+                }
+            } catch (error) {
+                console.error('Error fetching data:', error);
+                updateStatus('offline', 'Connection error');
+                showError('Failed to connect to server. Is it running?');
+            }
+        }
+
+        // Fetch statistics
+        async function fetchStats() {
+            try {
+                const response = await fetch(`${API_BASE}/api/stats`);
+                const result = await response.json();
+
+                if (result.status === 'success' && result.data) {
+                    updateStats(result.data);
+                }
+            } catch (error) {
+                console.error('Error fetching stats:', error);
+            }
+        }
+
+// Add this function before the updateUI function
+function updateMotionStatus(status, timestamp) {
+    const motionCard = document.getElementById('motionCard');
+    const motionStatus = document.getElementById('motionStatus');
+    const motionTimestamp = document.getElementById('motionTimestamp');
+    
+    console.log('Updating motion status:', status, 'timestamp:', timestamp);
+    
+    if (status === 'MOTION_DETECTED') {
+        motionStatus.textContent = 'MOTION DETECTED!';
+        motionCard.classList.remove('motion-inactive');
+        motionCard.classList.add('motion-active');
+        
+        if (timestamp) {
+            motionTimestamp.textContent = `Last: ${timestamp}`;
+        }
+    } else {
+        motionStatus.textContent = 'NO MOTION';
+        motionCard.classList.remove('motion-active');
+        motionCard.classList.add('motion-inactive');
+        
+        if (timestamp) {
+            motionTimestamp.textContent = `Last detected: ${timestamp}`;
+        } else {
+            motionTimestamp.textContent = '';
+        }
+    }
+}
+
+        // Replace the existing updateUI function
+        function updateUI(data) {
+            console.log('Updating UI with data:', data);
+            
+            // Update temperature and humidity
+            document.getElementById('tempValue').textContent = data.temperature?.toFixed(1) || '--';
+            document.getElementById('humidValue').textContent = data.humidity?.toFixed(1) || '--';
+            
+            // Update servo angle if available
+            if (data.servo_angle !== undefined) {
+                document.getElementById('servoValue').textContent = data.servo_angle;
+                if (servoSlider) {
+                    servoSlider.value = data.servo_angle;
+                }
+            }
+            
+            // Always update motion status (use NO_MOTION as default if not present)
+            const motionStatus = data.motion_status || 'NO_MOTION';
+            const motionTimestamp = data.motion_timestamp || null;
+            console.log('Motion update:', motionStatus, 'timestamp:', motionTimestamp);
+            updateMotionStatus(motionStatus, motionTimestamp);
+            
+            // Update light status
+            const lightStatus = data.light_status || 'OFF';
+            updateLightStatus(lightStatus);
+            
+            // Update buzzer status
+            const buzzerStatus = data.buzzer_status || 'OFF';
+            updateBuzzerStatus(buzzerStatus);
+            
+            // Update smoke sensor status
+            const smokeLevel = data.smoke_level || 0;
+            const smokeStatus = data.smoke_status || 'NORMAL';
+            updateSmokeStatus(smokeLevel, smokeStatus);
+            
+            // Update flame sensor status
+            const flameStatus = data.flame_status || 'NO_FLAME';
+            updateFlameStatus(flameStatus);
+            
+            clearError();
+        }
+
+        // Update status indicator
+        function updateStatus(status, text) {
+            const dot = document.getElementById('statusDot');
+            const statusText = document.getElementById('statusText');
+            const lastUpdate = document.getElementById('lastUpdate');
+
+            if (status === 'online') {
+                dot.classList.remove('offline');
+                statusText.textContent = 'Connected';
+                statusText.style.color = '#10b981';
+            } else {
+                dot.classList.add('offline');
+                statusText.textContent = 'Offline';
+                statusText.style.color = '#ef4444';
+            }
+
+            lastUpdate.textContent = text;
+        }
+
+        // Update statistics
+        function updateStats(stats) {
+            const statsGrid = document.getElementById('statsGrid');
+            statsGrid.innerHTML = `
+                <div class="stat-item">
+                    <div class="stat-label">Min Temp</div>
+                    <div class="stat-value">${stats.temperature.min}°C</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-label">Avg Temp</div>
+                    <div class="stat-value">${stats.temperature.avg}°C</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-label">Max Temp</div>
+                    <div class="stat-value">${stats.temperature.max}°C</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-label">Min Humidity</div>
+                    <div class="stat-value">${stats.humidity.min}%</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-label">Avg Humidity</div>
+                    <div class="stat-value">${stats.humidity.avg}%</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-label">Max Humidity</div>
+                    <div class="stat-value">${stats.humidity.max}%</div>
+                </div>
+            `;
+        }
+
+        // Show error message
+        function showError(message) {
+            const errorContainer = document.getElementById('errorContainer');
+            errorContainer.innerHTML = `<div class="error-message">⚠️ ${message}</div>`;
+        }
+
+        // Clear error message
+        function clearError() {
+            document.getElementById('errorContainer').innerHTML = '';
+        }
+
+        // Initialize dashboard
+        function init() {
+            fetchCurrentData();
+            fetchStats();
+            
+            // Update every 3 seconds
+            updateInterval = setInterval(() => {
+                fetchCurrentData();
+                fetchStats();
+            }, 3000);
+        }
+
+        // Start when page loads
+        window.addEventListener('load', init);
+
+        // Servo control
+        const servoSlider = document.getElementById('servoSlider');
+        servoSlider.addEventListener('input', () => {
+            const angle = servoSlider.value;
+            document.getElementById('servoValue').textContent = angle;
+        });
+
+        servoSlider.addEventListener('change', () => {
+            const angle = servoSlider.value;
+            setServoAngle(angle);
+        });
+
+        async function setServoAngle(angle) {
+            servoSlider.value = angle;
+            document.getElementById('servoValue').textContent = angle;
+            await fetch(`${API_BASE}/api/servo?angle=${angle}`);
+        }
+
+        // Light control functions
+        function updateLightStatus(status) {
+            const lightCard = document.getElementById('lightCard');
+            const lightStatus = document.getElementById('lightStatus');
+            const lightToggleBtn = document.getElementById('lightToggleBtn');
+            
+            if (status === 'ON') {
+                lightStatus.textContent = 'ON';
+                lightCard.classList.remove('light-off');
+                lightCard.classList.add('light-on');
+                lightToggleBtn.textContent = 'Turn OFF';
+                lightToggleBtn.classList.remove('turn-on');
+                lightToggleBtn.classList.add('turn-off');
+            } else {
+                lightStatus.textContent = 'OFF';
+                lightCard.classList.remove('light-on');
+                lightCard.classList.add('light-off');
+                lightToggleBtn.textContent = 'Turn ON';
+                lightToggleBtn.classList.remove('turn-off');
+                lightToggleBtn.classList.add('turn-on');
+            }
+        }
+
+        async function toggleLight() {
+            try {
+                const response = await fetch(`${API_BASE}/api/light?state=toggle`);
+                const result = await response.json();
+                
+                if (result.status === 'success') {
+                    updateLightStatus(result.light_status);
+                } else {
+                    console.error('Failed to toggle light:', result.message);
+                }
+            } catch (error) {
+                console.error('Error toggling light:', error);
+            }
+        }
+
+        async function setLight(state) {
+            try {
+                const response = await fetch(`${API_BASE}/api/light?state=${state}`);
+                const result = await response.json();
+                
+                if (result.status === 'success') {
+                    updateLightStatus(result.light_status);
+                }
+            } catch (error) {
+                console.error('Error setting light:', error);
+            }
+        }
+
+        // Buzzer control functions
+        function updateBuzzerStatus(status) {
+            const buzzerCard = document.getElementById('buzzerCard');
+            const buzzerStatus = document.getElementById('buzzerStatus');
+            const buzzerToggleBtn = document.getElementById('buzzerToggleBtn');
+            
+            if (status === 'ON') {
+                buzzerStatus.textContent = 'ON';
+                buzzerCard.classList.remove('buzzer-off');
+                buzzerCard.classList.add('buzzer-on');
+                buzzerToggleBtn.textContent = 'Turn OFF';
+                buzzerToggleBtn.classList.remove('turn-on');
+                buzzerToggleBtn.classList.add('turn-off');
+            } else {
+                buzzerStatus.textContent = 'OFF';
+                buzzerCard.classList.remove('buzzer-on');
+                buzzerCard.classList.add('buzzer-off');
+                buzzerToggleBtn.textContent = 'Turn ON';
+                buzzerToggleBtn.classList.remove('turn-off');
+                buzzerToggleBtn.classList.add('turn-on');
+            }
+        }
+
+        async function toggleBuzzer() {
+            try {
+                const response = await fetch(`${API_BASE}/api/buzzer?state=toggle`);
+                const result = await response.json();
+                
+                if (result.status === 'success') {
+                    updateBuzzerStatus(result.buzzer_status);
+                } else {
+                    console.error('Failed to toggle buzzer:', result.message);
+                }
+            } catch (error) {
+                console.error('Error toggling buzzer:', error);
+            }
+        }
+
+        async function setBuzzer(state) {
+            try {
+                const response = await fetch(`${API_BASE}/api/buzzer?state=${state}`);
+                const result = await response.json();
+                
+                if (result.status === 'success') {
+                    updateBuzzerStatus(result.buzzer_status);
+                }
+            } catch (error) {
+                console.error('Error setting buzzer:', error);
+            }
+        }
+
+        // Smoke sensor functions
+        function updateSmokeStatus(level, status) {
+            const smokeCard = document.getElementById('smokeCard');
+            const smokeStatusEl = document.getElementById('smokeStatus');
+            const smokeLevelEl = document.getElementById('smokeLevel');
+            const smokeLevelFill = document.getElementById('smokeLevelFill');
+            
+            // Update level text
+            smokeLevelEl.textContent = level;
+            
+            // Calculate fill percentage (max 4095)
+            const fillPercent = Math.min((level / 4095) * 100, 100);
+            smokeLevelFill.style.width = fillPercent + '%';
+            
+            // Update status text
+            smokeStatusEl.textContent = status;
+            
+            // Remove all status classes
+            smokeCard.classList.remove('smoke-normal', 'smoke-warning', 'smoke-danger', 'smoke-critical');
+            
+            // Add appropriate class and color based on status
+            switch(status) {
+                case 'CRITICAL':
+                    smokeCard.classList.add('smoke-critical');
+                    smokeLevelFill.style.background = 'linear-gradient(90deg, #ef4444 0%, #dc2626 100%)';
+                    break;
+                case 'DANGER':
+                    smokeCard.classList.add('smoke-danger');
+                    smokeLevelFill.style.background = 'linear-gradient(90deg, #f97316 0%, #ea580c 100%)';
+                    break;
+                case 'WARNING':
+                    smokeCard.classList.add('smoke-warning');
+                    smokeLevelFill.style.background = 'linear-gradient(90deg, #eab308 0%, #ca8a04 100%)';
+                    break;
+                default:
+                    smokeCard.classList.add('smoke-normal');
+                    smokeLevelFill.style.background = 'linear-gradient(90deg, #22c55e 0%, #16a34a 100%)';
+            }
+        }
+
+        // Flame sensor functions
+        function updateFlameStatus(status) {
+            const flameCard = document.getElementById('flameCard');
+            const flameStatusEl = document.getElementById('flameStatus');
+            
+            // Remove all status classes
+            flameCard.classList.remove('flame-safe', 'flame-detected');
+            
+            if (status === 'FLAME_DETECTED') {
+                flameStatusEl.textContent = '🔥 FLAME DETECTED!';
+                flameCard.classList.add('flame-detected');
+            } else {
+                flameStatusEl.textContent = 'NO FLAME';
+                flameCard.classList.add('flame-safe');
+            }
+        }
+    </script>
+</body>
+</html>

@@ -1,0 +1,124 @@
+# ESP32 ThingsBoard Migration Plan
+
+## Goal
+Migrate [src/main.cpp](file:///e:/IoT%20Project/src/main.cpp) to use **ThingsBoard MQTT only**. Remove all Local MQTT (HiveMQ/Mosquitto) logic. Ensure all control and monitoring is handled via ThingsBoard Cloud.
+
+## Analysis
+The current [src/main.cpp](file:///e:/IoT%20Project/src/main.cpp) has hybrid logic:
+- **Local MQTT**: Used for `temperature`, `humidity`, `motion`, `smoke`, `flame`, [light](file:///e:/IoT%20Project/Webserver/smart-home-be/app/integrations/thingsboard_service.py#234-237), [buzzer](file:///e:/IoT%20Project/Webserver/smart-home-be/app/integrations/thingsboard_service.py#238-241), [servo](file:///e:/IoT%20Project/Webserver/smart-home-be/app/integrations/thingsboard_service.py#242-246).
+- **ThingsBoard**: Enabled via `#define THINGSBOARD_ENABLED`. Handles telemetry and RPC ([setLight](file:///e:/IoT%20Project/src/main.cpp#158-159), [setBuzzer](file:///e:/IoT%20Project/src/main.cpp#159-160), [setServo](file:///e:/IoT%20Project/src/main.cpp#708-745)).
+
+We need to strip the Local MQTT layer and route all sensor data and state updates to ThingsBoard.
+
+## Implementation Steps
+
+### 1. Clean Up Constants & Objects
+**Remove** the following:
+- `#define THINGSBOARD_ENABLED true` (Logic will be main logic now)
+- Local MQTT Config: `MQTT_BROKER`, `MQTT_PORT`, `MQTT_USERNAME`, `MQTT_PASSWORD`, `MQTT_CLIENT_ID`
+- Local MQTT Topics: `MQTT_TOPIC_TEMPERATURE`, `MQTT_TOPIC_DATA`, etc.
+- `WiFiClient espClient;`
+- `PubSubClient mqttClient(espClient);`
+- `mqttConnected` boolean and `lastMqttReconnectAttempt`
+
+**Keep/Promote**:
+- `TB_SERVER`, `TB_PORT`, `TB_ACCESS_TOKEN`
+- `WiFiClient tbWifiClient;` -> Rename to `espClient` or key as is.
+- `PubSubClient tbClient;` -> This becomes the main MQTT client.
+
+### 2. Refactor [setup()](file:///e:/IoT%20Project/src/main.cpp#174-279)
+- Remove `mqttClient.setServer(...)` and `mqttClient.setCallback(...)`.
+- Remove [connectToMQTT()](file:///e:/IoT%20Project/src/main.cpp#425-434).
+- Ensure [connectToThingsBoard()](file:///e:/IoT%20Project/src/main.cpp#168-169) is called unconditionally.
+
+### 3. Refactor [loop()](file:///e:/IoT%20Project/src/main.cpp#280-394)
+- Remove [mqttClient](file:///e:/IoT%20Project/src/main.cpp#99-101) connection checks.
+- Keep [tbClient](file:///e:/IoT%20Project/src/main.cpp#106-107) connection checks (auto-reconnect).
+- Remove `mqttClient.loop()`.
+
+### 4. Update Sensor Publishing
+Refactor [publishSensorData](file:///e:/IoT%20Project/src/main.cpp#154-155), [publishMotionStatus](file:///e:/IoT%20Project/src/main.cpp#160-161), [publishSmokeData](file:///e:/IoT%20Project/src/main.cpp#844-866), [publishFlameStatus](file:///e:/IoT%20Project/src/main.cpp#164-165) to use [tbClient](file:///e:/IoT%20Project/src/main.cpp#106-107).
+
+#### [publishSensorData](file:///e:/IoT%20Project/src/main.cpp#154-155)
+```cpp
+void publishSensorData(float temperature, float humidity) {
+  if (!tbClient.connected()) return;
+
+  // Use ThingsBoard Telemetry format
+  String payload = "{";
+  payload += "\"temperature\":" + String(temperature, 1) + ",";
+  payload += "\"humidity\":" + String(humidity, 1);
+  payload += "}";
+
+  tbClient.publish(TB_TELEMETRY_TOPIC, payload.c_str());
+  Serial.println(F("📤 Telemetry sent to ThingsBoard"));
+}
+```
+
+#### [publishMotionStatus](file:///e:/IoT%20Project/src/main.cpp#160-161)
+```cpp
+void publishMotionStatus(bool motion) {
+  if (!tbClient.connected()) return;
+
+  String payload = "{\"motion_status\":\"" + String(motion ? "MOTION_DETECTED" : "NO_MOTION") + "\"}";
+  tbClient.publish(TB_TELEMETRY_TOPIC, payload.c_str());
+}
+```
+
+(Similar updates for [publishSmokeData](file:///e:/IoT%20Project/src/main.cpp#844-866) and [publishFlameStatus](file:///e:/IoT%20Project/src/main.cpp#164-165))
+
+### 5. Update State Changes (Light, Buzzer, Servo)
+Functions [setLight](file:///e:/IoT%20Project/src/main.cpp#158-159), [setBuzzer](file:///e:/IoT%20Project/src/main.cpp#159-160), [setServoAngle](file:///e:/IoT%20Project/src/main.cpp#708-745) currently publish status to local MQTT. Update them to publish **Attributes** or **Telemetry** to ThingsBoard.
+
+*Recommendation: Use Telemetry for status history, Attributes for current state sync.*
+For simplicity and dashboard compatibility, we will use **Telemetry**.
+
+```cpp
+void setLight(bool on) {
+  lightState = on;
+  digitalWrite(LIGHT_PIN, on ? HIGH : LOW);
+  
+  if (tbClient.connected()) {
+    String payload = "{\"light_status\":\"" + String(on ? "ON" : "OFF") + "\"}";
+    tbClient.publish(TB_TELEMETRY_TOPIC, payload.c_str());
+  }
+}
+```
+
+### 6. Consolidate Callbacks
+The [mqttCallback](file:///e:/IoT%20Project/src/main.cpp#562-641) (Local) had logic for `set_angle`, `light/set`, `buzzer/set`.
+The [tbCallback](file:///e:/IoT%20Project/src/main.cpp#170-171) (ThingsBoard) **already implements** RPC handling for these:
+- [setLight](file:///e:/IoT%20Project/src/main.cpp#158-159)
+- [setBuzzer](file:///e:/IoT%20Project/src/main.cpp#159-160)
+- [setServo](file:///e:/IoT%20Project/src/main.cpp#708-745) / `setAngle`
+- `getStatus`
+
+**Action**: Remove [mqttCallback](file:///e:/IoT%20Project/src/main.cpp#562-641) entirely. Ensure [tbCallback](file:///e:/IoT%20Project/src/main.cpp#170-171) is the only callback registered.
+
+---
+
+## Verification Plan
+
+1. **Compile & Upload**: Flash the new firmware.
+2. **Check Serial Monitor**: Verify connection to ThingsBoard Cloud.
+3. **Check ThingsBoard Dashboard**:
+   - Telemetry updating? (Temp, Humidity, Smoke)
+   - Alarm widgets working? (Motion, Flame)
+4. **Test Control (Web UI)**:
+   - Toggle Light -> ESP32 LED should toggle -> Web UI should reflect state.
+   - Toggle Buzzer -> ESP32 Buzzer should sound.
+   - Slider Servo -> ESP32 Servo should move.
+
+## Required Code Changes (Summary)
+
+| Function | Action |
+|----------|--------|
+| [setup](file:///e:/IoT%20Project/src/main.cpp#174-279) | Remove Local MQTT setup, keep TB setup |
+| [loop](file:///e:/IoT%20Project/src/main.cpp#280-394) | Remove Local MQTT loop, keep TB loop |
+| [connectToMQTT](file:///e:/IoT%20Project/src/main.cpp#425-434) | DELETE |
+| [reconnectMQTT](file:///e:/IoT%20Project/src/main.cpp#153-154) | DELETE |
+| [mqttCallback](file:///e:/IoT%20Project/src/main.cpp#562-641) | DELETE |
+| [publishSensorData](file:///e:/IoT%20Project/src/main.cpp#154-155) | Update to usage [tbClient](file:///e:/IoT%20Project/src/main.cpp#106-107) |
+| [setLight](file:///e:/IoT%20Project/src/main.cpp#158-159) | Update to publish to `TB_TELEMETRY_TOPIC` |
+| [setBuzzer](file:///e:/IoT%20Project/src/main.cpp#159-160) | Update to publish to `TB_TELEMETRY_TOPIC` |
+| [setServoAngle](file:///e:/IoT%20Project/src/main.cpp#708-745) | Update to publish to `TB_TELEMETRY_TOPIC` |
